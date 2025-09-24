@@ -133,6 +133,6 @@ CREATE INDEX idx_bot_commands_requesting_user ON bot_commands(requesting_user_id
 INSERT INTO users
     (id, name, email, password, is_bot)
 VALUES
-    ('019978ed-1658-7e15-ac27-fb47d0b64607', 'John Wick', 'john.wick@continental.com', 'qwerty', FALSE),
+    ('019978ed-1658-7e15-ac27-fb47d0b64607', 'John Wick', 'john.wick@continental.com', '$2a$10$6lD416D40m3hJPVjSQxumu3Rg9D0/ZdTA4sPunVK7zUMXbHTvnnZ6', FALSE), -- password: 123456789
     ('019978ee-a34a-7e5f-943f-b160220a827f', 'Stock Bot', NULL, NULL, TRUE)
 ON CONFLICT (id) DO NOTHING;
