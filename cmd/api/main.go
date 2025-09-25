@@ -14,11 +14,13 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/JhonatanRSantos/messenger-x/cmd/api/handlers"
 	"github.com/bytedance/sonic"
 	"github.com/georgysavva/scany/v2/pgxscan"
 	"github.com/go-playground/validator/v10"
 	"github.com/gofiber/fiber/v2"
 	"github.com/gofiber/fiber/v2/middleware/cors"
+	"github.com/gofiber/websocket/v2"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -34,6 +36,13 @@ func main() {
 	baseCtx := context.Background()
 	databaseConnection = newDatabaseConnection(baseCtx)
 	defer databaseConnection.Close()
+
+	logger := log.New(os.Stdout, "", log.LstdFlags|log.Lshortfile)
+	// logger := log.New(io.Discard, "", 0)
+
+	websocketHub := handlers.NewWebSocketHub(logger, databaseConnection)
+	go websocketHub.ManageConnections()
+	websocketHandlers := handlers.NewWebSocketHandlers(websocketHub, logger)
 
 	app := fiber.New(fiber.Config{
 		BodyLimit:            10 * 1024 * 1024, // 10 MB
@@ -64,6 +73,15 @@ func main() {
 		AllowMethods: "GET,POST,HEAD,PUT,DELETE,PATCH",
 		AllowHeaders: "Origin,Content-Type,Accept,Authorization,X-Requested-With",
 	}))
+
+	// Middleware para WebSocket upgrade
+	app.Use("/ws", AuthenticationMiddleware, func(c *fiber.Ctx) error {
+		if websocket.IsWebSocketUpgrade(c) {
+			c.Locals("allowed", true)
+			return c.Next()
+		}
+		return fiber.ErrUpgradeRequired
+	})
 
 	signalCtx, stop := signal.NotifyContext(baseCtx, syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
@@ -98,12 +116,16 @@ func main() {
 		return c.SendStatus(fiber.StatusOK)
 	})
 
+	// Rotas existentes
 	app.Post("/api/v1/users", CreateUser)
 	app.Post("/api/v1/authenticate", AuthenticateUser)
 	app.Post("/api/v1/chatrooms", AuthenticationMiddleware, CreateChatroom)
 	app.Get("/api/v1/chatrooms", AuthenticationMiddleware, ListChatrooms)
 	app.Post("/api/v1/chatrooms/:chatroom_id/messages", AuthenticationMiddleware, CreateMessage)
 	app.Get("/api/v1/chatrooms/:chatroom_id/messages", AuthenticationMiddleware, ListMessages)
+
+	// Rota WebSocket
+	app.Get("/ws", websocketHandlers.Handle)
 
 	log.Println("Starting server on :8080")
 	if err := app.Listen(":8080"); err != nil {
@@ -397,13 +419,20 @@ func validateToken(tokenString string, config JWTConfig) (*JWTClaims, error) {
 }
 
 func AuthenticationMiddleware(c *fiber.Ctx) error {
-	authHeader := c.Get("Authorization")
-	if authHeader == "" {
+	authorizationToken := c.Query("token")
+	authorizationHeader := c.Get("Authorization")
+
+	if authorizationHeader == "" && authorizationToken == "" {
 		return fiber.NewError(fiber.StatusUnauthorized, "Missing Authorization header")
 	}
 
+	authorization := authorizationHeader
+	if authorization == "" {
+		authorization = fmt.Sprintf("Bearer %s", authorizationToken)
+	}
+
 	var tokenString string
-	fmt.Sscanf(authHeader, "Bearer %s", &tokenString)
+	fmt.Sscanf(authorization, "Bearer %s", &tokenString)
 	if tokenString == "" {
 		return fiber.NewError(fiber.StatusUnauthorized, "Invalid Authorization header format")
 	}
@@ -602,6 +631,21 @@ func CreateMessage(c *fiber.Ctx) error {
 		log.Printf("Failed to insert message into database. Cause: %s", err)
 		return fiber.NewError(fiber.StatusInternalServerError, "Failed to create message")
 	}
+
+	// TODO: Ajust WebSocket broadcasting to use the new WebSocketHub
+	// userName := c.Locals("name").(string)
+
+	// Broadcast da mensagem via WebSocket
+	// broadcastMsg := WebSocketMessage{
+	// 	Type:       "new_message",
+	// 	MessageID:  newMessage.ID,
+	// 	Content:    newMessage.Content,
+	// 	UserID:     userID,
+	// 	UserName:   userName,
+	// 	ChatroomID: newMessage.ChatroomID,
+	// 	CreatedAt:  newMessage.CreatedAt,
+	// }
+	// wsHub.BroadcastMessage(broadcastMsg)
 
 	return c.Status(fiber.StatusCreated).JSON(CreateMessageResponse{
 		ID:         newMessage.ID,
