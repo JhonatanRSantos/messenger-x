@@ -1,0 +1,569 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Messenger-X WebSocket Client</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+
+        .container {
+            background: white;
+            border-radius: 10px;
+            padding: 20px;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
+        }
+
+        .login-section,
+        .chat-section {
+            margin-bottom: 20px;
+        }
+
+        .chat-section {
+            display: none;
+        }
+
+        .form-group {
+            margin-bottom: 15px;
+        }
+
+        label {
+            display: block;
+            margin-bottom: 5px;
+            font-weight: bold;
+        }
+
+        input,
+        select,
+        textarea,
+        button {
+            width: 100%;
+            padding: 10px;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+            font-size: 14px;
+            box-sizing: border-box;
+        }
+
+        button {
+            background: #007bff;
+            color: white;
+            border: none;
+            cursor: pointer;
+            font-weight: bold;
+        }
+
+        button:hover {
+            background: #0056b3;
+        }
+
+        button:disabled {
+            background: #6c757d;
+            cursor: not-allowed;
+        }
+
+        .messages {
+            height: 400px;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+            padding: 10px;
+            overflow-y: auto;
+            background: #fafafa;
+            margin-bottom: 10px;
+        }
+
+        .message {
+            margin-bottom: 10px;
+            padding: 8px;
+            background: white;
+            border-radius: 5px;
+            border-left: 4px solid #007bff;
+        }
+
+        .message.own {
+            border-left-color: #28a745;
+            background: #f8f9fa;
+        }
+
+        .message-header {
+            font-size: 12px;
+            color: #666;
+            margin-bottom: 4px;
+        }
+
+        .message-content {
+            font-size: 14px;
+        }
+
+        .status {
+            padding: 10px;
+            border-radius: 5px;
+            margin-bottom: 10px;
+            font-weight: bold;
+        }
+
+        .status.connected {
+            background: #d4edda;
+            color: #155724;
+            border: 1px solid #c3e6cb;
+        }
+
+        .status.disconnected {
+            background: #f8d7da;
+            color: #721c24;
+            border: 1px solid #f5c6cb;
+        }
+
+        .error {
+            background: #f8d7da;
+            color: #721c24;
+            padding: 10px;
+            border-radius: 5px;
+            margin-bottom: 10px;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="container">
+        <h1>Messenger-X WebSocket Client</h1>
+
+        <!-- Seção de Login -->
+        <div class="login-section" id="loginSection">
+            <h2>Login</h2>
+            <div class="form-group">
+                <label for="email">Email:</label>
+                <input type="email" id="email" placeholder="Digite seu email" value="john.wick@continental.com">
+            </div>
+            <div class="form-group">
+                <label for="password">Senha:</label>
+                <input type="password" id="password" placeholder="Digite sua senha" value="123456">
+            </div>
+            <button onclick="login()">Login</button>
+            <div id="loginError"></div>
+        </div>
+
+        <!-- Seção do Chat -->
+        <div class="chat-section" id="chatSection">
+            <div id="connectionStatus" class="status disconnected">Disconnected</div>
+
+            <div class="form-group">
+                <label for="chatroomSelect">Chatroom:</label>
+                <select id="chatroomSelect">
+                    <option value="">Select a chatroom</option>
+                </select>
+                <button style="margin-top: 10px;" onclick="loadChatrooms()">Reload Chatrooms</button>
+            </div>
+
+            <div class="form-group">
+                <label>Messages:</label>
+                <div id="messages" class="messages"></div>
+            </div>
+
+            <div class="form-group">
+                <textarea id="messageInput" placeholder="Type your message..." rows="3"></textarea>
+            </div>
+
+            <div class="form-group">
+                <button onclick="sendMessage()" id="sendButton" disabled>Send Message</button>
+                <button onclick="debugWebSocket()" style="margin-top: 10px; background: #6c757d;">Debug
+                    WebSocket</button>
+            </div>
+
+            <div class="form-group">
+                <button onclick="disconnect()">Disconnect</button>
+                <button style="margin-top: 10px;" onclick="logout()">Logout</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let ws = null;
+        let accessToken = null;
+        let currentUser = null;
+        let selectedChatroom = null;
+
+        const API_BASE = 'http://localhost:8080/api/v1';
+        const WS_BASE = 'ws://localhost:8080';
+
+        async function login() {
+            const email = document.getElementById('email').value;
+            const password = document.getElementById('password').value;
+            const errorDiv = document.getElementById('loginError');
+
+            try {
+                const response = await fetch(`${API_BASE}/authenticate`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({ email, password })
+                });
+
+                if (!response.ok) {
+                    throw new Error(`Login failed: ${response.statusText}`);
+                }
+
+                const data = await response.json();
+                accessToken = data.access_token;
+
+                // Decode token to obtain user information
+                const tokenPayload = JSON.parse(atob(accessToken.split('.')[1]));
+                currentUser = {
+                    id: tokenPayload.user_id,
+                    name: tokenPayload.name,
+                    email: tokenPayload.email
+                };
+
+                errorDiv.innerHTML = '';
+                document.getElementById('loginSection').style.display = 'none';
+                document.getElementById('chatSection').style.display = 'block';
+
+                await loadChatrooms();
+                connectWebSocket();
+
+            } catch (error) {
+                errorDiv.innerHTML = `<div class="error">${error.message}</div>`;
+                console.error('Login error:', error);
+            }
+        }
+
+        function connectWebSocket() {
+            if (ws) {
+                ws.close();
+                ws = null;
+            }
+
+            // Remove "Bearer " if present and use only the token
+            const token = accessToken;
+            console.log('Connecting WebSocket with token:', token ? 'Token present' : 'Token absent');
+
+            try {
+                ws = new WebSocket(`${WS_BASE}/ws?token=${encodeURIComponent(token)}`);
+
+                ws.onopen = function (event) {
+                    console.log('WebSocket connected successfully!', event);
+                    updateConnectionStatus(true);
+                };
+
+                ws.onmessage = function (event) {
+                    console.log('WebSocket message received:', event.data);
+                    try {
+                        const message = JSON.parse(event.data);
+                        handleWebSocketMessage(message);
+                    } catch (error) {
+                        console.error('Error parsing WebSocket message:', error);
+                    }
+                };
+
+                ws.onclose = function (event) {
+                    console.log('WebSocket disconnected:', event.code, event.reason);
+                    updateConnectionStatus(false);
+
+                    // Try to reconnect after 3 seconds if we are still logged in
+                    if (accessToken) {
+                        setTimeout(() => {
+                            if (accessToken && (!ws || ws.readyState === WebSocket.CLOSED)) {
+                                console.log('Trying to reconnect WebSocket...');
+                                connectWebSocket();
+                            }
+                        }, 3000);
+                    }
+                };
+
+                ws.onerror = function (error) {
+                    console.error('WebSocket error:', error);
+                    updateConnectionStatus(false);
+                };
+
+            } catch (error) {
+                console.error('Error creating WebSocket:', error);
+                updateConnectionStatus(false);
+            }
+        }
+
+        function handleWebSocketMessage(message) {
+            console.log('WebSocket message received:', message);
+
+            switch (message.type) {
+                case 'connection_established':
+                    console.log('Connection established:', message.content);
+                    break;
+
+                case 'new_message':
+                    if (message.chatroom_id === selectedChatroom) {
+                        displayMessage(message);
+                    }
+                    break;
+
+                case 'error':
+                    console.error('WebSocket error:', message.error);
+                    break;
+
+                default:
+                    console.log('Unknown message type:', message.type);
+            }
+        }
+
+        function updateConnectionStatus(connected) {
+            const statusDiv = document.getElementById('connectionStatus');
+            const sendButton = document.getElementById('sendButton');
+
+            console.log('Updating connection status:', {
+                connected,
+                selectedChatroom,
+                wsReadyState: ws ? ws.readyState : 'null'
+            });
+
+            if (connected && ws && ws.readyState === WebSocket.OPEN) {
+                statusDiv.textContent = `Connected - ${currentUser ? currentUser.name : 'User'}`;
+                statusDiv.className = 'status connected';
+                sendButton.disabled = !selectedChatroom;
+
+                if (selectedChatroom) {
+                    sendButton.textContent = 'Send Message';
+                } else {
+                    sendButton.textContent = 'Select a chatroom';
+                }
+            } else {
+                statusDiv.textContent = 'Disconnected';
+                statusDiv.className = 'status disconnected';
+                sendButton.disabled = true;
+                sendButton.textContent = 'Connecting...';
+            }
+        }
+
+        async function loadChatrooms() {
+            try {
+                const response = await fetch(`${API_BASE}/chatrooms`, {
+                    headers: {
+                        'Authorization': `Bearer ${accessToken}`
+                    }
+                });
+
+                if (!response.ok) {
+                    throw new Error('Failed to load chatrooms');
+                }
+
+                const data = await response.json();
+                const select = document.getElementById('chatroomSelect');
+
+                select.innerHTML = '<option value="">Select a chatroom</option>';
+
+                data.chatrooms.forEach(chatroom => {
+                    const option = document.createElement('option');
+                    option.value = chatroom.id;
+                    option.textContent = chatroom.name;
+                    select.appendChild(option);
+                });
+
+                select.onchange = function () {
+                    selectedChatroom = this.value;
+                    console.log('Selected chatroom:', selectedChatroom);
+
+                    if (selectedChatroom) {
+                        loadMessages();
+                        // Force update status after selecting chatroom
+                        updateConnectionStatus(ws && ws.readyState === WebSocket.OPEN);
+                    } else {
+                        document.getElementById('messages').innerHTML = '';
+                        updateConnectionStatus(false);
+                    }
+                };
+
+            } catch (error) {
+                console.error('Error loading chatrooms:', error);
+            }
+        }
+
+        async function loadMessages() {
+            if (!selectedChatroom) return;
+
+            try {
+                const response = await fetch(`${API_BASE}/chatrooms/${selectedChatroom}/messages`, {
+                    headers: {
+                        'Authorization': `Bearer ${accessToken}`
+                    }
+                });
+
+                if (!response.ok) {
+                    throw new Error('Failed to load messages');
+                }
+
+                const data = await response.json();
+                const messagesDiv = document.getElementById('messages');
+                messagesDiv.innerHTML = '';
+
+                data.messages.forEach(message => {
+                    displayMessage({
+                        ...message,
+                        type: 'new_message',
+                        user_name: message.user_id === currentUser.id ? currentUser.name : 'Unknown User'
+                    });
+                });
+
+                messagesDiv.scrollTop = messagesDiv.scrollHeight;
+
+            } catch (error) {
+                console.error('Error loading messages:', error);
+            }
+        }
+
+        function displayMessage(message) {
+            const messagesDiv = document.getElementById('messages');
+            const messageDiv = document.createElement('div');
+
+            const isOwnMessage = message.user_id === currentUser.id;
+            messageDiv.className = `message ${isOwnMessage ? 'own' : ''}`;
+
+            const date = new Date(message.created_at);
+            const timeString = date.toLocaleString('pt-BR');
+
+            messageDiv.innerHTML = `
+                <div class="message-header">
+                    ${message.user_name || 'Unknown User'} - ${timeString}
+                </div>
+                <div class="message-content">${escapeHtml(message.content)}</div>
+            `;
+
+            messagesDiv.appendChild(messageDiv);
+            messagesDiv.scrollTop = messagesDiv.scrollHeight;
+        }
+
+        function sendMessage() {
+            console.log('Trying to send message...', {
+                wsState: ws ? ws.readyState : 'null',
+                wsOpen: ws ? ws.readyState === WebSocket.OPEN : false,
+                selectedChatroom,
+                hasContent: document.getElementById('messageInput').value.trim() !== ''
+            });
+
+            if (!ws) {
+                alert('WebSocket not initialized');
+                return;
+            }
+
+            if (ws.readyState !== WebSocket.OPEN) {
+                alert('WebSocket is not connected. Current state: ' + getWebSocketState(ws.readyState));
+                return;
+            }
+
+            if (!selectedChatroom) {
+                alert('No chatroom selected');
+                return;
+            }
+
+            const messageInput = document.getElementById('messageInput');
+            const content = messageInput.value.trim();
+
+            if (!content) {
+                alert('Type a message');
+                return;
+            }
+
+            const message = {
+                type: 'send_message',
+                content: content,
+                chatroom_id: selectedChatroom
+            };
+
+            console.log('Sending message via WebSocket:', message);
+
+            try {
+                ws.send(JSON.stringify(message));
+                messageInput.value = '';
+                console.log('Message sent successfully');
+            } catch (error) {
+                console.error('Error sending message:', error);
+                alert('Error sending message: ' + error.message);
+            }
+        }
+
+        function getWebSocketState(state) {
+            switch (state) {
+                case WebSocket.CONNECTING: return 'CONNECTING (0)';
+                case WebSocket.OPEN: return 'OPEN (1)';
+                case WebSocket.CLOSING: return 'CLOSING (2)';
+                case WebSocket.CLOSED: return 'CLOSED (3)';
+                default: return 'UNKNOWN';
+            }
+        }
+
+        function disconnect() {
+            if (ws) {
+                ws.close();
+                ws = null;
+            }
+            updateConnectionStatus(false);
+        }
+
+        function logout() {
+            disconnect();
+            accessToken = null;
+            currentUser = null;
+            selectedChatroom = null;
+
+            document.getElementById('loginSection').style.display = 'block';
+            document.getElementById('chatSection').style.display = 'none';
+            document.getElementById('messages').innerHTML = '';
+            document.getElementById('email').value = '';
+            document.getElementById('password').value = '';
+        }
+
+        function debugWebSocket() {
+            console.log('=== DEBUG WEBSOCKET ===');
+            console.log('WebSocket object:', ws);
+            console.log('WebSocket state:', ws ? getWebSocketState(ws.readyState) : 'null');
+            console.log('Access token:', accessToken ? 'Present' : 'Missing');
+            console.log('Current user:', currentUser);
+            console.log('Selected chatroom:', selectedChatroom);
+            console.log('Token válido?', accessToken && accessToken.length > 0);
+
+            if (ws) {
+                console.log('WebSocket URL:', ws.url);
+                console.log('WebSocket protocol:', ws.protocol);
+                console.log('WebSocket extensions:', ws.extensions);
+            }
+
+            let info = `WebSocket State: ${ws ? getWebSocketState(ws.readyState) : 'null'}\n`;
+            info += `Token: ${accessToken ? 'Present' : 'Missing'}\n`;
+            info += `User: ${currentUser ? currentUser.name : 'Not logged'}\n`;
+            info += `Chatroom: ${selectedChatroom || 'None selected'}\n`;
+            info += `URL: ${ws ? ws.url : 'No WebSocket'}`;
+
+            alert(info);
+        }
+
+        function escapeHtml(text) {
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+
+        // Send message with Enter
+        document.getElementById('messageInput').addEventListener('keypress', function (e) {
+            if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                sendMessage();
+            }
+        });
+
+        // Auto-focus on message input when a chatroom is selected
+        document.getElementById('chatroomSelect').addEventListener('change', function () {
+            if (this.value) {
+                setTimeout(() => {
+                    document.getElementById('messageInput').focus();
+                }, 100);
+            }
+        });
+    </script>
+</body>
+
+</html>

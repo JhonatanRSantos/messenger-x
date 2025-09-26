@@ -81,6 +81,7 @@ func main() {
 		JSONDecoder:       sonic.Unmarshal,
 	})
 
+	app.Static("/", os.Getenv("PUBLIC_PATH"))
 	app.Use(cors.New(cors.Config{
 		AllowOrigins: "*",
 		AllowMethods: "GET,POST,HEAD,PUT,DELETE,PATCH",
