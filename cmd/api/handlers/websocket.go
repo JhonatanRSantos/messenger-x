@@ -8,30 +8,21 @@ import (
 	"sync"
 	"time"
 
+	"github.com/JhonatanRSantos/messenger-x/internal/models"
 	"github.com/gofiber/fiber/v2"
 	"github.com/gofiber/websocket/v2"
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
-
-// TODO: Remove this from here
-type Message struct {
-	ID         string    `json:"id" db:"id"`
-	Content    string    `json:"content" db:"content"`
-	UserID     string    `json:"user_id" db:"user_id"`
-	ChatroomID string    `json:"chatroom_id" db:"chatroom_id"`
-	CreatedAt  time.Time `json:"created_at" db:"created_at"`
-}
 
 // Manages all connections
 type WebSocketHub struct {
-	logger             *log.Logger
-	clients            map[*WebSocketClient]bool
-	broadcast          chan []byte
-	register           chan *WebSocketClient
-	unregister         chan *WebSocketClient
-	mu                 sync.RWMutex
-	databaseConnection *pgxpool.Pool // TODO: Remove this from here
+	logger         *log.Logger
+	clients        map[*WebSocketClient]bool
+	broadcast      chan []byte
+	register       chan *WebSocketClient
+	unregister     chan *WebSocketClient
+	mu             sync.RWMutex
+	messageService MessageService
 }
 
 type WebSocketClient struct {
@@ -54,14 +45,14 @@ type WebSocketMessage struct {
 	Error      string    `json:"error,omitempty"`
 }
 
-func NewWebSocketHub(logger *log.Logger, databaseConnection *pgxpool.Pool) *WebSocketHub {
+func NewWebSocketHub(logger *log.Logger, messageService MessageService) *WebSocketHub {
 	return &WebSocketHub{
-		logger:             logger,
-		clients:            make(map[*WebSocketClient]bool),
-		broadcast:          make(chan []byte),
-		register:           make(chan *WebSocketClient),
-		unregister:         make(chan *WebSocketClient),
-		databaseConnection: databaseConnection,
+		logger:         logger,
+		clients:        make(map[*WebSocketClient]bool),
+		broadcast:      make(chan []byte),
+		register:       make(chan *WebSocketClient),
+		unregister:     make(chan *WebSocketClient),
+		messageService: messageService,
 	}
 }
 
@@ -237,7 +228,6 @@ func (wsClient *WebSocketClient) readMessage(msg WebSocketMessage) {
 func (wsClient *WebSocketClient) writeMessage(msg WebSocketMessage) {
 	wsClient.hub.logger.Printf("WebSocket: Processing send_message from %s", wsClient.userName)
 
-	// Validar dados da mensagem
 	if msg.Content == "" || msg.ChatroomID == "" {
 		wsClient.hub.logger.Printf(
 			"WebSocket: Invalid message data from %s: content='%s', chatroom_id='%s'",
@@ -273,7 +263,6 @@ func (wsClient *WebSocketClient) writeMessage(msg WebSocketMessage) {
 		return
 	}
 
-	// Gerar ID da mensagem
 	messageID, err := uuid.NewV7()
 	if err != nil {
 		wsClient.hub.logger.Printf("Failed to generate UUIDv7. Cause: %s", err)
@@ -281,7 +270,7 @@ func (wsClient *WebSocketClient) writeMessage(msg WebSocketMessage) {
 	}
 
 	now := time.Now().UTC()
-	newMessage := Message{
+	newMessage := models.Message{
 		ID:         messageID.String(),
 		Content:    msg.Content,
 		UserID:     wsClient.userID,
@@ -291,23 +280,7 @@ func (wsClient *WebSocketClient) writeMessage(msg WebSocketMessage) {
 
 	wsClient.hub.logger.Printf("WebSocket: Saving message to database: %s", newMessage.ID)
 
-	// Salvar mensagem no banco de dados
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
-	if _, err := wsClient.hub.databaseConnection.Exec(
-		ctx,
-		`INSERT INTO messages 
-			(id, content, user_id, chatroom_id, created_at)
-		 VALUES 
-		 	($1, $2, $3, $4, $5)
-		`,
-		newMessage.ID,
-		newMessage.Content,
-		newMessage.UserID,
-		newMessage.ChatroomID,
-		newMessage.CreatedAt,
-	); err != nil {
+	if err := wsClient.hub.messageService.Create(context.Background(), &newMessage); err != nil {
 		wsClient.hub.logger.Printf("WebSocket: Failed to insert message into database from %s. Cause: %s", wsClient.userName, err)
 		errorMsg := WebSocketMessage{
 			Type:  "error",
