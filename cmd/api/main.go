@@ -10,7 +10,9 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Azure/go-amqp"
 	"github.com/JhonatanRSantos/messenger-x/cmd/api/handlers"
+	"github.com/JhonatanRSantos/messenger-x/internal/services/bot"
 	"github.com/JhonatanRSantos/messenger-x/internal/services/chatroom"
 	"github.com/JhonatanRSantos/messenger-x/internal/services/message"
 	"github.com/JhonatanRSantos/messenger-x/internal/services/user"
@@ -24,20 +26,45 @@ import (
 )
 
 var (
-	databaseConnection *types.SQLDB
-	jwtConfig          = &types.JWTConfig{
+	jwtConfig = &types.JWTConfig{
 		SecretKey:       []byte(os.Getenv("JWT_SECRET")),
 		AccessTokenTTL:  5 * time.Hour,
 		RefreshTokenTTL: 7 * 24 * time.Hour,
 		Issuer:          "messenger-x",
 		Audience:        "messenger-x-users",
 	}
+	rabbitmqAddress = fmt.Sprintf("amqp://%s:%s@%s:%s/",
+		os.Getenv("RABBITMQ_USER"),
+		os.Getenv("RABBITMQ_PASSWORD"),
+		os.Getenv("RABBITMQ_HOST"),
+		os.Getenv("RABBITMQ_PORT"),
+	)
 )
 
 func main() {
-	baseCtx := context.Background()
-	databaseConnection = newDatabaseConnection(baseCtx)
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	databaseConnection := newDatabaseConnection(ctx)
 	defer databaseConnection.Close()
+
+	queue, err := amqp.Dial(ctx, rabbitmqAddress, &amqp.ConnOptions{})
+	if err != nil {
+		log.Fatalf("Failed to connect to RabbitMQ. Cause: %s", err)
+	}
+	defer queue.Close()
+
+	queueSession, err := queue.NewSession(ctx, &amqp.SessionOptions{})
+	if err != nil {
+		log.Fatalf("Failed to create RabbitMQ session. Cause: %s", err)
+	}
+	defer queueSession.Close(ctx)
+
+	queueReceiver, err := queueSession.NewReceiver(ctx, "messages", &amqp.ReceiverOptions{})
+	if err != nil {
+		log.Fatalf("Failed to create RabbitMQ receiver. Cause: %s", err)
+	}
+	defer queueReceiver.Close(ctx)
 
 	logger := log.New(os.Stdout, "", log.LstdFlags|log.Lshortfile)
 	// logger := log.New(io.Discard, "", 0)
@@ -49,8 +76,10 @@ func main() {
 	chatroomRepository := chatroom.NewRepository(databaseConnection)
 	chatroomService := chatroom.NewService(chatroomRepository)
 	chatroomHandlers := handlers.NewChatroomHandlers(chatroomService, validator.New())
+	botRepository := bot.NewRepository(databaseConnection)
+	botService := bot.NewService(botRepository)
 	messageRepository := message.NewRepository(databaseConnection)
-	messageService := message.NewService(messageRepository)
+	messageService := message.NewService(messageRepository, botService)
 	messageHandlers := handlers.NewMessageHandlers(messageService, validator.New())
 
 	websocketHub := handlers.NewWebSocketHub(logger, messageService)
@@ -97,20 +126,41 @@ func main() {
 		return fiber.ErrUpgradeRequired
 	})
 
-	signalCtx, stop := signal.NotifyContext(baseCtx, syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
-
 	var wg sync.WaitGroup
 	defer wg.Wait()
 
 	wg.Add(1)
 	go func() {
-		<-signalCtx.Done()
+		<-ctx.Done()
 		log.Println("Shutting down server...")
 		if err := app.ShutdownWithTimeout(1 * time.Minute); err != nil {
 			log.Fatalf("Failed to shutdown server. Cause: %s", err)
 		}
 		wg.Done()
+	}()
+
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		for {
+			msg, err := queueReceiver.Receive(ctx, &amqp.ReceiveOptions{})
+			if err != nil {
+				if ctx.Err() != nil {
+					return
+				}
+				log.Printf("Failed to receive message from RabbitMQ. Cause: %s", err)
+				continue
+			}
+
+			var wsMsg handlers.WebSocketMessage
+			if err := sonic.Unmarshal(msg.GetData(), &wsMsg); err != nil {
+				log.Printf("Failed to unmarshal message from RabbitMQ. Cause: %s", err)
+				queueReceiver.ReleaseMessage(ctx, msg)
+				continue
+			}
+			queueReceiver.AcceptMessage(ctx, msg)
+			websocketHub.BroadcastMessage(wsMsg)
+		}
 	}()
 
 	app.Get("/api/v1/health", func(c *fiber.Ctx) error {

@@ -19,6 +19,78 @@ services:
     restart: unless-stopped
     networks: [messenger_x]
 
+  messenger_x_queue:
+    image: rabbitmq:4.1.4-management
+    container_name: messenger_x_queue
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    environment:
+      RABBITMQ_DEFAULT_USER: rabbitmq
+      RABBITMQ_DEFAULT_PASS: rabbitmq    
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "status"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+    networks: [messenger_x]
+
+  messenger_x_app:
+    build: 
+      context: .
+      dockerfile: Dockerfile.api
+    container_name: messenger_x_app
+    ports:
+      - "8080:8080"
+    environment:
+      PORT: 8080
+      DB_HOST: messenger_x_db
+      DB_PORT: 5432
+      DB_USER: postgres
+      DB_PASSWORD: postgres
+      DB_NAME: postgres
+      DB_SSLMODE: disable
+      DB_TIMEZONE: UTC
+      RABBITMQ_HOST: messenger_x_queue
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USER: rabbitmq
+      RABBITMQ_PASSWORD: rabbitmq
+      JWT_SECRET: mZN6hHHFbwpSozWi1qIvf3qJY.W03unRDBdFCnDk6EmrTmmfPLn.mojam1Kq4N4uQdHS1i4N9Txjx
+      PUBLIC_PATH: ./public
+    depends_on:
+      messenger_x_db:
+        condition: service_healthy
+      messenger_x_queue:
+        condition: service_healthy
+    restart: unless-stopped
+    networks: [messenger_x]
+
+  messenger_x_jobs:
+    build: 
+      context: .
+      dockerfile: Dockerfile.jobs
+    container_name: messenger_x_jobs
+    environment:
+      DB_HOST: messenger_x_db
+      DB_PORT: 5432
+      DB_USER: postgres
+      DB_PASSWORD: postgres
+      DB_NAME: postgres
+      DB_SSLMODE: disable
+      DB_TIMEZONE: UTC
+      RABBITMQ_HOST: messenger_x_queue
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USER: rabbitmq
+      RABBITMQ_PASSWORD: rabbitmq
+    depends_on:
+      messenger_x_db:
+        condition: service_healthy
+      messenger_x_queue:
+        condition: service_healthy
+    restart: unless-stopped
+    networks: [messenger_x]
+
 networks:
   messenger_x:
     name: messenger_x

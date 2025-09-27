@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-type Chatroom struct {
+type ChatroomModel struct {
 	ID        string       `json:"id" db:"id"`
 	Name      string       `json:"name" db:"name"`
 	UserID    string       `json:"user_id" db:"user_id"`

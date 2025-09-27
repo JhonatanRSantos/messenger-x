@@ -105,7 +105,7 @@ func (wsHub *WebSocketHub) ManageConnections() {
 	}
 }
 
-func (wsHub *WebSocketHub) broadcastMessage(msg WebSocketMessage) {
+func (wsHub *WebSocketHub) BroadcastMessage(msg WebSocketMessage) {
 	if data, err := json.Marshal(msg); err == nil {
 		wsHub.broadcast <- data
 	} else {
@@ -270,7 +270,7 @@ func (wsClient *WebSocketClient) writeMessage(msg WebSocketMessage) {
 	}
 
 	now := time.Now().UTC()
-	newMessage := models.Message{
+	newMessage := models.MessageModel{
 		ID:         messageID.String(),
 		Content:    msg.Content,
 		UserID:     wsClient.userID,
@@ -307,7 +307,7 @@ func (wsClient *WebSocketClient) writeMessage(msg WebSocketMessage) {
 		CreatedAt:  newMessage.CreatedAt,
 	}
 
-	wsClient.hub.broadcastMessage(broadcastMsg)
+	wsClient.hub.BroadcastMessage(broadcastMsg)
 	wsClient.hub.logger.Printf("WebSocket: Message broadcasted successfully")
 }
 

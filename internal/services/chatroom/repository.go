@@ -24,7 +24,7 @@ func NewRepository(db *types.SQLDB) *Repository {
 	}
 }
 
-func (r *Repository) Create(ctx context.Context, chatroom *models.Chatroom) error {
+func (r *Repository) Create(ctx context.Context, chatroom *models.ChatroomModel) error {
 	ctx, cancel := context.WithTimeout(ctx, writeTimeout)
 	defer cancel()
 
@@ -44,11 +44,11 @@ func (r *Repository) Create(ctx context.Context, chatroom *models.Chatroom) erro
 	return err
 }
 
-func (r *Repository) List(ctx context.Context) (*[]models.Chatroom, error) {
+func (r *Repository) List(ctx context.Context) (*[]models.ChatroomModel, error) {
 	ctx, cancel := context.WithTimeout(ctx, readTimeout)
 	defer cancel()
 
-	var chatrooms []models.Chatroom
+	var chatrooms []models.ChatroomModel
 	if err := pgxscan.Select(ctx, r.db, &chatrooms, `
 		SELECT id, name, user_id, created_at, updated_at, deleted_at FROM chatrooms WHERE deleted_at IS NULL ORDER BY created_at DESC
 	`); err != nil {

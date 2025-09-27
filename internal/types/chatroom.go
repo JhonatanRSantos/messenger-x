@@ -12,14 +12,14 @@ type CreateChatroomRequest struct {
 	Name string `json:"name" validate:"required,min=3,max=255"`
 }
 
-func (ccr *CreateChatroomRequest) ToModel(userID string) *models.Chatroom {
+func (ccr *CreateChatroomRequest) ToModel(userID string) *models.ChatroomModel {
 	chatroomID, err := uuid.NewV7()
 	if err != nil {
 		log.Printf("Failed to generate UUIDv7. Cause: %s", err)
 		chatroomID = uuid.New()
 	}
 	now := time.Now().UTC()
-	return &models.Chatroom{
+	return &models.ChatroomModel{
 		ID:        chatroomID.String(),
 		Name:      ccr.Name,
 		UserID:    userID,
@@ -36,7 +36,7 @@ type ChatroomResponse struct {
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
-func (ccr *ChatroomResponse) FromModel(chatroom *models.Chatroom) *ChatroomResponse {
+func (ccr *ChatroomResponse) FromModel(chatroom *models.ChatroomModel) *ChatroomResponse {
 	return &ChatroomResponse{
 		ID:        chatroom.ID,
 		Name:      chatroom.Name,
@@ -50,7 +50,7 @@ type ListChatroomsResponse struct {
 	Chatrooms []ChatroomResponse `json:"chatrooms"`
 }
 
-func (lcr *ListChatroomsResponse) FromModel(chatrooms *[]models.Chatroom) *ListChatroomsResponse {
+func (lcr *ListChatroomsResponse) FromModel(chatrooms *[]models.ChatroomModel) *ListChatroomsResponse {
 	responses := make([]ChatroomResponse, len(*chatrooms))
 	for i, chatroom := range *chatrooms {
 		responses[i] = ChatroomResponse{

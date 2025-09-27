@@ -3,6 +3,7 @@ module github.com/JhonatanRSantos/messenger-x
 go 1.24.2
 
 require (
+	github.com/Azure/go-amqp v1.5.0
 	github.com/bytedance/sonic v1.14.1
 	github.com/georgysavva/scany/v2 v2.1.4
 	github.com/go-playground/validator/v10 v10.27.0

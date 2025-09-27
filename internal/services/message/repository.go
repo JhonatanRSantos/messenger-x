@@ -24,7 +24,7 @@ func NewRepository(db *types.SQLDB) *Repository {
 	}
 }
 
-func (r *Repository) Create(ctx context.Context, message *models.Message) error {
+func (r *Repository) Create(ctx context.Context, message *models.MessageModel) error {
 	ctx, cancel := context.WithTimeout(ctx, writeTimeout)
 	defer cancel()
 
@@ -44,20 +44,24 @@ func (r *Repository) Create(ctx context.Context, message *models.Message) error 
 	return err
 }
 
-func (r *Repository) ListByChatroomID(ctx context.Context, chatroomID string) (*[]models.Message, error) {
+func (r *Repository) ListByChatroomID(ctx context.Context, chatroomID string) (*[]models.MessageModel, error) {
 	ctx, cancel := context.WithTimeout(ctx, readTimeout)
 	defer cancel()
 
-	var messages []models.Message
+	var messages []models.MessageModel
 	if err := pgxscan.Select(
 		ctx,
 		r.db,
 		&messages,
-		`SELECT id, content, user_id, chatroom_id, created_at 
-		FROM messages 
-		WHERE 
-			chatroom_id=$1 
-		ORDER BY created_at ASC
+		`SELECT all_messages.* FROM (
+			SELECT
+				id, content, user_id, chatroom_id, created_at
+			FROM messages
+			WHERE
+				chatroom_id=$1
+			ORDER BY created_at DESC
+			LIMIT 50
+		) AS all_messages ORDER BY all_messages.created_at ASC;		
 		`,
 		chatroomID,
 	); err != nil {

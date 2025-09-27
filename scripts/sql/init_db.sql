@@ -91,31 +91,27 @@ CREATE UNIQUE INDEX idx_user_chatrooms_active ON user_chatrooms(user_id, chatroo
 CREATE TABLE bot_commands (
     id                  UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     command             VARCHAR(500) NOT NULL,
-    command_type        VARCHAR(100) NOT NULL,
-    
+
     message_id          UUID NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
     chatroom_id         UUID NOT NULL REFERENCES chatrooms(id) ON DELETE CASCADE,
     requesting_user_id  UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     target_bot_id       UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    
+
     status              VARCHAR(10) NOT NULL DEFAULT 'pending',
     started_at          TIMESTAMP WITH TIME ZONE NULL,
     completed_at        TIMESTAMP WITH TIME ZONE NULL,
     error_message       TEXT NULL,
-    
+
     response_message_id UUID NULL REFERENCES messages(id) ON DELETE SET NULL,
-    
+
     retry_count         INTEGER NOT NULL DEFAULT 0,
     max_retries         INTEGER NOT NULL DEFAULT 3,
     next_retry_at       TIMESTAMP WITH TIME ZONE NULL,
 
     created_at          TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at          TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    
-    CONSTRAINT bot_commands_valid_status CHECK (status IN ('pending', 'processing', 'completed', 'failed', 'cancelled')),
-    CONSTRAINT bot_commands_target_is_bot CHECK (
-        EXISTS (SELECT 1 FROM users WHERE id = target_bot_id AND is_bot = TRUE)
-    )
+
+    CONSTRAINT bot_commands_valid_status CHECK (status IN ('pending', 'processing', 'completed', 'failed', 'cancelled'))   
 );
 
 CREATE TRIGGER update_bot_commands_updated_at
@@ -134,5 +130,11 @@ INSERT INTO users
     (id, name, email, password, is_bot)
 VALUES
     ('019978ed-1658-7e15-ac27-fb47d0b64607', 'John Wick', 'john.wick@continental.com', '$2a$10$6lD416D40m3hJPVjSQxumu3Rg9D0/ZdTA4sPunVK7zUMXbHTvnnZ6', FALSE), -- password: 123456789
-    ('019978ee-a34a-7e5f-943f-b160220a827f', 'Stock Bot', NULL, NULL, TRUE)
+    ('019978ee-a34a-7e5f-943f-b160220a827f', 'Stock Bot', NULL, NULL, TRUE),
+    ('01998888-fd06-77b2-a0c9-708bb339adb9', 'Winston Scott', 'winston.scott@continental.com', '$2a$10$6lD416D40m3hJPVjSQxumu3Rg9D0/ZdTA4sPunVK7zUMXbHTvnnZ6', FALSE) -- password: 123456789
 ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO chatrooms
+    (id, name, user_id)
+VALUES
+    ('019988ba-2c51-7a75-a31a-3e59ae053fc7', 'Let''s talk!', '019978ed-1658-7e15-ac27-fb47d0b64607');

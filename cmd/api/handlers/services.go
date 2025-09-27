@@ -16,11 +16,11 @@ type ValidatorService interface {
 }
 
 type ChatroomService interface {
-	Create(ctx context.Context, chatroom *models.Chatroom) error
-	List(ctx context.Context) (*[]models.Chatroom, error)
+	Create(ctx context.Context, chatroom *models.ChatroomModel) error
+	List(ctx context.Context) (*[]models.ChatroomModel, error)
 }
 
 type MessageService interface {
-	Create(ctx context.Context, message *models.Message) error
-	ListByChatroomID(ctx context.Context, chatroomID string) (*[]models.Message, error)
+	Create(ctx context.Context, message *models.MessageModel) error
+	ListByChatroomID(ctx context.Context, chatroomID string) (*[]models.MessageModel, error)
 }

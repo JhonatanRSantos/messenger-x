@@ -12,14 +12,14 @@ type CreateMessageRequest struct {
 	Content string `json:"content" validate:"required,min=1,max=10000"`
 }
 
-func (cmr *CreateMessageRequest) ToModel(userID, chatroomID string) *models.Message {
+func (cmr *CreateMessageRequest) ToModel(userID, chatroomID string) *models.MessageModel {
 	messageID, err := uuid.NewV7()
 	if err != nil {
 		log.Printf("Failed to generate UUIDv7. Cause: %s", err)
 		messageID = uuid.New()
 	}
 	now := time.Now().UTC()
-	return &models.Message{
+	return &models.MessageModel{
 		ID:         messageID.String(),
 		Content:    cmr.Content,
 		UserID:     userID,
@@ -35,7 +35,7 @@ type CreateMessageResponse struct {
 	CreatedAt  time.Time `json:"created_at"`
 }
 
-func (cmr *CreateMessageResponse) FromModel(message *models.Message) *CreateMessageResponse {
+func (cmr *CreateMessageResponse) FromModel(message *models.MessageModel) *CreateMessageResponse {
 	return &CreateMessageResponse{
 		ID:         message.ID,
 		UserID:     message.UserID,
@@ -56,7 +56,7 @@ type ListMessagesResponse struct {
 	Messages []MessageResponse `json:"messages"`
 }
 
-func (lmr *ListMessagesResponse) FromModel(messages *[]models.Message) *ListMessagesResponse {
+func (lmr *ListMessagesResponse) FromModel(messages *[]models.MessageModel) *ListMessagesResponse {
 	responseMessages := make([]MessageResponse, len(*messages))
 	for i, msg := range *messages {
 		responseMessages[i] = MessageResponse{
